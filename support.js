@@ -171,11 +171,64 @@
   ["touchend", "mousedown", "keydown", "click"].forEach(function (ev) {
     document.addEventListener(ev, unlockAudio, true);
   });
-  function alertArrival() {
+  function alertArrival(text) {
     ring();
     try {
       var ua = navigator.userActivation;
       if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate([90, 60, 90]);
+    } catch (e) {}
+    notifyDevice(text);
+  }
+
+  /**
+   * The device's own notification as well (owner, 29 Nov 2026: "make sure each
+   * reply on the site has a sound to alert users ... if they can in addition
+   * trigger the device notification the better"). It comes with the phone's or
+   * the computer's own sound, so it also rings where the page cannot (no touch
+   * on this page yet). Only while the page is not in front of them: when they
+   * are looking at it, the chime and the badge already say it. The browser asks
+   * them once, at the moment they send us a message (askNotify), and never
+   * again once they say no. Shown by the service worker where there is one
+   * (phones need that), by the page otherwise; a tap on it brings them back to
+   * the page with the panel open. Every step is guarded.
+   */
+  var NOTIFY_TAG = "pipvana-support", NOTIFY_ASKED = "pipvana_support_notify_asked";
+  function askNotify() {
+    try {
+      if (!("Notification" in window) || Notification.permission !== "default") return;
+      var last = Number(get(NOTIFY_ASKED) || 0);
+      if (last && Date.now() - last < 3 * 864e5) return;      // put off lately: not again for three days
+      set(NOTIFY_ASKED, String(Date.now()));
+      var p = Notification.requestPermission();
+      if (p && p.then) p.then(function () {}, function () {});
+    } catch (e) {}
+  }
+  function openFromNotice() {
+    try { window.focus(); } catch (e) {}
+    if (!state.open) toggle(true);
+    schedule();
+  }
+  function notifyDevice(text) {
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      if (!document.hidden && (!document.hasFocus || document.hasFocus())) return;   // they are looking at it
+      var body = String(text || "").replace(/\s+/g, " ").trim();
+      if (body.length > 180) body = body.slice(0, 177) + "\u2026";
+      var opts = { body: body || "\ud83d\udcce", icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+        tag: NOTIFY_TAG, renotify: true, data: { url: location.href, support: NOTIFY_TAG } };
+      var byPage = function () {
+        try {
+          var n = new Notification("Pipvana Support", opts);
+          n.onclick = function () { try { n.close(); } catch (e) {} openFromNotice(); };
+        } catch (e) {}
+      };
+      var sw = navigator.serviceWorker;
+      if (sw && sw.getRegistration) {
+        sw.getRegistration().then(function (reg) {
+          if (reg && reg.showNotification) return reg.showNotification("Pipvana Support", opts).then(null, byPage);
+          byPage();
+        }, byPage);
+      } else byPage();
     } catch (e) {}
   }
 
@@ -456,6 +509,7 @@
 
     set(NAME_KEY, state.name);
     set(MAIL_KEY, state.email);
+    askNotify();        // inside their tap: the one moment the browser lets us ask
 
     state.busy = true; state.err = null;
     var file = state.file;
@@ -576,7 +630,8 @@
            nothing rings twice for the same reply. */
         var had = {};
         state.thread.forEach(function (l) { if (l.from === "us" && l.id) had[l.id] = 1; });
-        var arrived = fresh.filter(function (r) { return r && r.id && r.from !== "them" && !had[r.id]; }).length;
+        var landed = fresh.filter(function (r) { return r && r.id && r.from !== "them" && !had[r.id]; });
+        var arrived = landed.length;
         mergeReplies(fresh);
         if (state.open) {
           draw();
@@ -585,7 +640,7 @@
           if (!document.hidden) markRead();
         }
         paintBadge();
-        if (arrived) alertArrival();
+        if (arrived) alertArrival(landed[landed.length - 1].body);
       })
       .catch(function () { /* offline, or the tab is asleep — try again next tick */ });
   }
@@ -609,6 +664,16 @@
     if (!document.hidden && state.open) markRead();
     paintBadge();
   });
+
+  /* A tap on the device notification: the service worker brings this page to
+     the front and says so; the panel opens on the reply. */
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener("message", function (e) {
+        if (e.data && e.data.type === "support-open" && e.data.tag === NOTIFY_TAG) openFromNotice();
+      });
+    }
+  } catch (e) {}
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && state.open) toggle(false);

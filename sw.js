@@ -25,7 +25,7 @@
  * under /api is ever cached, and neither is any other origin.
  */
 
-const VERSION = "pipvana-shell-v46";
+const VERSION = "pipvana-shell-v47";
 const NET_TIMEOUT_MS = 2500;
 
 /* What the launch screen is waiting on. The start page and everything it
@@ -131,5 +131,22 @@ self.addEventListener("fetch", (e) => {
     /* Nothing cached and the network is gone: let the browser show its own
        offline page rather than inventing one. */
     return fetch(req);
+  })());
+});
+
+/* A tap on a support reply's notification (support.js, owner 29 Nov 2026): back to the page it came from — or any page
+   of the site — with the support panel open; a new window only when none is open. Other notifications are left alone. */
+self.addEventListener("notificationclick", (e) => {
+  const d = (e.notification && e.notification.data) || {};
+  if (!d.support) return;
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const here = all.find((c) => c.url === d.url) || all.find((c) => new URL(c.url).origin === self.location.origin);
+    if (here) {
+      try { here.postMessage({ type: "support-open", tag: d.support }); } catch (x) {}
+      return here.focus();
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(d.url || "/");
   })());
 });
