@@ -637,6 +637,9 @@
     gone = true;
     Object.keys(feeds).forEach(function (id) { feeds[id].stop(); });
     forget();
+    // The landing page signs in again by itself, once per tab (owner, 18 Dec 2026;
+    // Deriv's guide: a refused token means the sign-in again).
+    try { sessionStorage.setItem("pipvana_session_expired", "1"); } catch (e) {}
     home();
   }
 

@@ -109,7 +109,10 @@
    */
   function markFirstConnect() {
     try {
-      if (!localStorage.getItem(SESSION_KEY)) localStorage.setItem("uptick_install_on_connect", "1");
+      // Not after an automatic reconnect (connect.js): that visitor connected long ago.
+      if (!localStorage.getItem(SESSION_KEY) && sessionStorage.getItem("pipvana_reconnecting") !== "1") {
+        localStorage.setItem("uptick_install_on_connect", "1");
+      }
     } catch (e) { /* private mode — the header button still works */ }
   }
 
@@ -179,25 +182,60 @@
 
   /* ── step 2: the code that comes back ──────────────────────────────────── */
 
+  /** The exchange on our own server (api/deriv/token): Deriv's guide asks for
+   *  the code to be exchanged from the backend, and it is how Shalobot does it.
+   *  Resolves null when the route could not do it (not reached, not there,
+   *  Deriv busy), and the direct exchange below runs exactly as before — so
+   *  connecting can never become harder than it was. Deriv's own refusal of the
+   *  code rejects: the code is single use, and a second try only turns one
+   *  error into two. */
+  function exchangeOnServer(code, verifier) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : 0;
+    var done = function () { if (timer) clearTimeout(timer); };
+    return fetch("/api/deriv/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code, code_verifier: verifier, redirect_uri: redirectUri() }),
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) {
+        done();
+        if (r.ok && d && typeof d.access_token === "string" && d.access_token) return d;
+        if (r.status === 400 && d && d.from === "deriv") {
+          throw new Error("token exchange failed (" + (d.error || 400) + ")");
+        }
+        return null;
+      });
+    }, function () { done(); return null; });
+  }
+
   function exchange(code) {
     var verifier = "";
     try { verifier = sessionStorage.getItem(VERIFIER_KEY) || ""; } catch (e) {}
     if (!verifier) return Promise.reject(new Error("missing verifier"));
 
-    return fetch(TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: APP_ID,
-        code: code,
-        code_verifier: verifier,
-        redirect_uri: redirectUri()
-      })
-    })
-      .then(function (r) {
-        if (!r.ok) throw new Error("token exchange failed (" + r.status + ")");
-        return r.json();
+    // 1. On our own server, the way Deriv's guide and Shalobot do it.
+    return exchangeOnServer(code, verifier)
+      .then(function (onServer) {
+        if (onServer) return onServer;
+        // 2. The route could not do it: the direct exchange, as before.
+        return fetch(TOKEN_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            client_id: APP_ID,
+            code: code,
+            code_verifier: verifier,
+            redirect_uri: redirectUri()
+          })
+        }).then(function (r) {
+          if (!r.ok) throw new Error("token exchange failed (" + r.status + ")");
+          return r.json();
+        });
       })
       .then(function (d) {
         if (!d || !d.access_token) throw new Error("no access token");
@@ -515,6 +553,12 @@
     connect: connect,
     handleRedirect: handleRedirect,
     isConnected: isConnected,
+    /* A connection that was here and has run out (its expires_in has passed):
+       the landing page signs in again by itself, once per tab (connect.js). */
+    expiredSession: function () {
+      var s = readSession();
+      return !!(s && s.access_token && !isConnected());
+    },
     disconnect: clearSession,
     portfolio: portfolio,
     tradeSocket: tradeSocket,

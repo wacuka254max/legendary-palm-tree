@@ -140,7 +140,32 @@
     handoff = sessionStorage.getItem("evie_connect_error") || "";
     if (handoff) sessionStorage.removeItem("evie_connect_error");
   } catch (e) {}
-  if (handoff) banner(explain(handoff));
+
+  /* A connection that has run out comes back by itself (owner, 18 Dec 2026).
+     Deriv's guide: when the token's expires_in time has passed, or Deriv
+     refuses it (401), send the user through the sign-in again. Analysis and
+     Pipvana AI hand a refused token back with their words (above), the home
+     bot with a flag (pipvana_session_expired), and a stored session past its
+     time is the same thing found on arrival. Once per tab
+     (pipvana_reconnecting): a second one in the same tab is a refusal, not an
+     expiry — Deriv's guide says not to start again then — and the page shows
+     the words as it always did. */
+  var EXPIRED_KEY = "pipvana_session_expired";  // sessionStorage: scan/deriv.js's handoff
+  var RECONNECT_GUARD = "pipvana_reconnecting"; // sessionStorage: one automatic reconnect per tab
+  var expiredBack = false;
+  try {
+    expiredBack = sessionStorage.getItem(EXPIRED_KEY) === "1";
+    if (expiredBack) sessionStorage.removeItem(EXPIRED_KEY);
+  } catch (e) {}
+  function reconnectOnce() {
+    try {
+      if (sessionStorage.getItem(RECONNECT_GUARD) === "1") return false;
+      sessionStorage.setItem(RECONNECT_GUARD, "1");
+    } catch (e) { return false; }   // nothing can be counted, so nothing starts by itself
+    beginConnect();
+    return true;
+  }
+  var reconnecting = false;
 
   /* ── a sign-in that came back without a connection ─────────────────
      Owner, 17 Dec 2026: plain words, and no "please connect again" — this
@@ -292,7 +317,10 @@
     });
   } else if (D.isConnected()) {
     goHome(false);
+  } else if ((handoff || expiredBack || (D.expiredSession && D.expiredSession())) && reconnectOnce()) {
+    reconnecting = true;    // on the way to Deriv's sign-in
   } else if (failed) {
     connectFailed(failed);
   }
+  if (handoff && !reconnecting) banner(explain(handoff));
 })();
