@@ -328,7 +328,7 @@
           '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.9-.9L3 21l1.9-5A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>' +
         "</span>" +
         '<div class="sup-title"><div class="sup-title-main">Talk to us</div>' +
-        '<div class="sup-title-sub"><i></i>Usually answered within a day</div></div>' +
+        '<div class="sup-title-sub"><i></i>Usually answered in minutes</div></div>' +
         '<button type="button" id="supClose" class="sup-close" aria-label="Close support">' +
           '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
         "</button>" +

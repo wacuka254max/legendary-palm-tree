@@ -312,6 +312,18 @@ a { color: inherit; text-decoration: none; }
 .gate-actions { display: grid; gap: 10px; margin-top: 22px; }
 .gate-actions .btn { width: 100%; }
 
+/* The note when Deriv's sign-in comes back without a connection (#connect-retry, connect.js), in the
+   gate's own card: a count and a 4-second bar before the same sign-in starts again by itself; after
+   three, the way to support. */
+.retry-head { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.retry-spin { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--line-hi); border-top-color: var(--violet); animation: retry-spin .8s linear infinite; }
+@keyframes retry-spin { to { transform: rotate(360deg); } }
+.retry-count { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.retry-card .gate-p { margin-top: 12px; }
+.retry-bar { margin-top: 18px; height: 4px; border-radius: 999px; overflow: hidden; background: var(--line); }
+.retry-bar > i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--violet); transition: width 4s linear; }
+.retry-bar.go > i { width: 100%; }
+
 /* ── Hero ─────────────────────────────────────────────────────────────────
    Centred, because the bento grid under it is the width of the page and a
    left-aligned headline would leave it hanging off one edge. */

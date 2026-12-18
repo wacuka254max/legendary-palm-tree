@@ -45,12 +45,20 @@
   if (params.has("code") || params.has("error")) {
     window.EvieConnecting = D.handleRedirect().then(function (r) {
       if (r.status === "connected") {
+        try { sessionStorage.removeItem("pipvana_connect_fails"); } catch (e) {}   // connect.js counts the misses
         try { history.replaceState({}, "", window.location.pathname); } catch (e) {}
         celebrate();
         return;
       }
-      // Nothing to retry here — the button is on the landing page.
-      try { sessionStorage.setItem("evie_connect_error", r.message || "Connection failed."); } catch (e) {}
+      var detail = (params.get("error") ? params.get("error") + ": " : "") + (r.message || "no code");
+      // Still connected from before: a sign-in that did not finish changes nothing.
+      if (D.isConnected()) {
+        console.warn("Deriv sign-in did not connect:", detail);
+        try { history.replaceState({}, "", window.location.pathname); } catch (e) {}
+        return;
+      }
+      // The landing page, where Get started lives, says it in plain words and tries again by itself.
+      try { sessionStorage.setItem("pipvana_connect_failed", detail); } catch (e) {}
       window.location.replace("/");
       return new Promise(function () {});      // the page is leaving: the bot reads nothing
     });

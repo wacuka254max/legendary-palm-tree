@@ -699,5 +699,11 @@
 "Total Profit":"Beneficio total",
 "Total Trades":"Operaciones totales",
 "Won / Lost":"Ganadas / Perdidas",
-"Running Time":"Tiempo en marcha"
+"Running Time":"Tiempo en marcha",
+"Deriv didn't finish connecting your account, so we're trying again for you. On Deriv's page, choose Allow access.":"Deriv no terminó de conectar tu cuenta, así que lo intentamos de nuevo por ti. En la página de Deriv, permite el acceso.",
+"Still not connected, so we're trying again. If it keeps happening, clear your browser's cache or open Pipvana in Google Chrome.":"Todavía no se conectó, así que lo intentamos de nuevo. Si sigue pasando, borra la caché de tu navegador o abre Pipvana en Google Chrome.",
+"We couldn't connect your Deriv account":"No pudimos conectar tu cuenta de Deriv",
+"Please send us a screenshot of this page in the chat, and we'll help you right away. Clearing your browser's cache or opening Pipvana in Google Chrome often fixes it.":"Envíanos una captura de pantalla de esta página por el chat y te ayudaremos enseguida. Borrar la caché del navegador o abrir Pipvana en Google Chrome suele solucionarlo.",
+"We couldn't connect your Deriv account. Please try again.":"No pudimos conectar tu cuenta de Deriv. Inténtalo de nuevo.",
+"Usually answered in minutes":"Solemos responder en minutos"
 }

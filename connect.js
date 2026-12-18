@@ -133,8 +133,8 @@
     return message || "Connection failed.";
   }
 
-  /* The dashboard is the registered redirect, so a failure there is handed
-     back here — this is where the button to try again lives. */
+  /* A page behind the connection whose session expired hands its own plain
+     words back here (evie_connect_error) — this is where Get started lives. */
   var handoff = "";
   try {
     handoff = sessionStorage.getItem("evie_connect_error") || "";
@@ -142,18 +142,157 @@
   } catch (e) {}
   if (handoff) banner(explain(handoff));
 
+  /* ── a sign-in that came back without a connection ─────────────────
+     Owner, 17 Dec 2026: plain words, and no "please connect again" — this
+     page starts the same sign-in again by itself, three times at most, with
+     a tip each time, then asks for a screenshot in the chat. The dashboard
+     (the registered redirect) hands a failed sign-in back here
+     (pipvana_connect_failed). The misses are counted in this tab for 15
+     minutes, so a refusal that keeps coming back can never become a loop;
+     where nothing can be counted, nothing retries by itself. What Deriv said
+     goes to the console only. */
+  var FAILED_KEY = "pipvana_connect_failed";   // sessionStorage: the dashboard's handoff
+  var FAILS_KEY = "pipvana_connect_fails";     // sessionStorage: { n, at } — misses in this tab
+  var FAILS_TTL_MS = 15 * 60 * 1000;
+  var AUTO_RETRIES = 3;                        // misses 1–3 retry by themselves (owner: 3–5 tries); the 4th stops
+  var RETRY_MS = 4000;                         // long enough to read, short enough not to wait
+  var retryTimer = 0;
+  var retryShown = "";                         // "auto" while counting down, "support" after, "" when shut
+  var retryBox = document.getElementById("connect-retry");
+  var retryCard = document.getElementById("connect-retry-card");
+
+  function noteFailure() {
+    try {
+      var raw = JSON.parse(sessionStorage.getItem(FAILS_KEY) || "null");
+      var recent = raw && typeof raw.n === "number" && typeof raw.at === "number" && Date.now() - raw.at < FAILS_TTL_MS;
+      var n = (recent ? raw.n : 0) + 1;
+      sessionStorage.setItem(FAILS_KEY, JSON.stringify({ n: n, at: Date.now() }));
+      return n;
+    } catch (e) {
+      return 99;   // cannot count, so never retry by itself
+    }
+  }
+  function clearFailures() { try { sessionStorage.removeItem(FAILS_KEY); } catch (e) {} }
+
+  /** One element with plain English: the page's translator picks it up as added. */
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function hideRetry() {
+    clearTimeout(retryTimer);
+    retryShown = "";
+    if (!retryBox || retryBox.hidden) return;
+    retryBox.classList.remove("is-in");
+    setTimeout(function () { if (!retryShown) retryBox.hidden = true; }, 200);
+  }
+  /** The same sign-in as the Get started button, started by the note. */
+  function retryNow() {
+    busy(true);
+    D.connect().catch(function (e) {
+      busy(false);
+      console.warn("Deriv sign-in could not start:", e);
+      showRetry(99);
+    });
+  }
+  /** The note for miss number `step`: a countdown to the next sign-in while
+   *  step <= AUTO_RETRIES, then the way to support. */
+  function showRetry(step) {
+    if (!retryBox || !retryCard) { banner("We couldn't connect your Deriv account. Please try again."); return; }
+    clearTimeout(retryTimer);
+    retryCard.textContent = "";
+    var bar = null;
+    if (step <= AUTO_RETRIES) {
+      retryShown = "auto";
+      var head = el("div", "retry-head");
+      var spin = el("span", "retry-spin");
+      spin.setAttribute("aria-hidden", "true");
+      var count = el("span", "retry-count", Math.min(step, AUTO_RETRIES) + "/" + AUTO_RETRIES);
+      count.setAttribute("translate", "no");
+      head.appendChild(spin);
+      head.appendChild(el("span", null, "Reconnecting to Deriv…"));
+      head.appendChild(count);
+      bar = el("div", "retry-bar");
+      bar.appendChild(el("i"));
+      var actions = el("div", "gate-actions");
+      var stop = el("button", "btn btn--lg", "Not now");
+      stop.type = "button";
+      stop.addEventListener("click", hideRetry);
+      actions.appendChild(stop);
+      retryCard.appendChild(head);
+      retryCard.appendChild(el("p", "gate-p", step <= 1
+        ? "Deriv didn't finish connecting your account, so we're trying again for you. On Deriv's page, choose Allow access."
+        : "Still not connected, so we're trying again. If it keeps happening, clear your browser's cache or open Pipvana in Google Chrome."));
+      retryCard.appendChild(bar);
+      retryCard.appendChild(actions);
+      retryTimer = setTimeout(retryNow, RETRY_MS);
+    } else {
+      retryShown = "support";
+      var acts = el("div", "gate-actions");
+      var ask = el("button", "btn btn--violet btn--lg", "Message support");
+      ask.type = "button";
+      ask.addEventListener("click", function () {
+        hideRetry();
+        if (typeof window.PIPVANA_SUPPORT_ASK === "function") window.PIPVANA_SUPPORT_ASK({});
+      });
+      var again = el("button", "btn btn--lg", "Try again");
+      again.type = "button";
+      again.addEventListener("click", function () { hideRetry(); beginConnect(); });
+      acts.appendChild(ask);
+      acts.appendChild(again);
+      retryCard.appendChild(el("h2", "gate-t", "We couldn't connect your Deriv account"));
+      retryCard.appendChild(el("p", "gate-p", "Please send us a screenshot of this page in the chat, and we'll help you right away. Clearing your browser's cache or opening Pipvana in Google Chrome often fixes it."));
+      retryCard.appendChild(acts);
+    }
+    retryBox.hidden = false;
+    // Timeouts, not requestAnimationFrame: rAF waits in a background tab.
+    setTimeout(function () { retryBox.classList.add("is-in"); }, 10);
+    if (bar) setTimeout(function () { bar.classList.add("go"); }, 40);
+  }
+  /** Counts the miss and shows the note — unless this browser is still
+   *  connected, which simply goes on to the dashboard. */
+  function connectFailed(detail) {
+    console.warn("Deriv sign-in did not connect:", detail);
+    if (/redirect_uri/i.test(detail || "")) console.error("[uptick] Deriv redirect_uri sent:", D.redirectUri());
+    if (D.isConnected()) return goHome(false);
+    showRetry(noteFailure());
+  }
+  if (retryBox) {
+    retryBox.addEventListener("click", function (e) { if (e.target.closest("[data-retry-close]")) hideRetry(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && retryShown) hideRetry(); });
+  }
+  /* Back from Deriv's page (a restored page): the buttons are ready again, and
+     a countdown that already left becomes the way to support — never a
+     spinner, or a "Connecting…" button, that waits for nothing. */
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    busy(false);
+    if (retryShown === "auto") showRetry(99);
+  });
+
+  var failed = "";
+  try {
+    failed = sessionStorage.getItem(FAILED_KEY) || "";
+    if (failed) sessionStorage.removeItem(FAILED_KEY);
+  } catch (e) {}
+
   var params = new URLSearchParams(window.location.search);
 
   if (params.has("code") || params.has("error")) {
     /* Only reached if the Deriv app is registered against the root instead of
        the dashboard. Handling it here too means either registration works. */
     busy(true);
+    var deriv = params.get("error") || "";
     D.handleRedirect().then(function (r) {
-      if (r.status === "connected") return goHome(true);
+      if (r.status === "connected") { clearFailures(); return goHome(true); }
       busy(false);
-      if (r.status === "error") banner(explain(r.message));
+      if (r.status === "error") connectFailed((deriv ? deriv + ": " : "") + (r.message || ""));
     });
   } else if (D.isConnected()) {
     goHome(false);
+  } else if (failed) {
+    connectFailed(failed);
   }
 })();
