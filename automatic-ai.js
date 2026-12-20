@@ -140,7 +140,11 @@
         ? window.EvieCurrency.bare(s.currentStake || 0, s.currency)
         : Number(s.currentStake || 0).toFixed(2);
       $("s-market").textContent = s.market || "—";
-      if (s.balance != null) balanceEl.textContent = money(s.balance, s.currency);
+      /* No balance here. The stats are drawn when a trade settles, from the engine's copy of
+         the balance — which is still the one from before that trade's payout until Deriv's
+         balance message lands. Writing it put the old figure back on screen after every trade
+         (and 0.00 at the start, before any balance had come). The balance is drawn only from
+         Deriv's own balance messages, by updateBalance. */
     },
 
     updateTargets: function (market, target) {
@@ -373,6 +377,8 @@
           // stands in for it.
           resolveAuthToken: function () { return "otp"; },
           otpAuthenticated: true,
+          // A reconnect needs a new link: each one opens a single socket. Same account, same call.
+          fetchWsUrl: function () { return D.tradeSocket(account.id); },
           whyFor: whyFor
         });
         return bot.start(config);

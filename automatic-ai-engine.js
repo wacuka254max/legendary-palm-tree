@@ -29,6 +29,8 @@
       // When using Deriv Options OTP-authenticated WebSocket URLs, the server already authorizes.
       // In that case we should skip sending an explicit `authorize` message.
       this.otpAuthenticated = !!options.otpAuthenticated;
+      // Deriv's trading link opens once: a reconnect asks the page for a new one (automatic-ai.js).
+      this.fetchWsUrl = typeof options.fetchWsUrl === 'function' ? options.fetchWsUrl : null;
       // What the run did past the risk guide, for the stop-loss and insufficient-balance cards (the page's risk.js).
       this.whyFor = typeof options.whyFor === 'function' ? options.whyFor : null;
 
@@ -219,10 +221,51 @@
       }
 
       this.reconnectTimeout = setTimeout(() => {
+        this.reconnectTimeout = null;
         if (!this.stopRequested) {
-          this.connectWebSocket();
+          this.reconnectWithFreshUrl();
         }
       }, delay);
+    }
+
+    /** Reconnect on a new trading link. The link Deriv gives opens one socket only, so reopening the
+     *  old one is refused — and that refusal used to go unheard (isReconnecting stayed set), leaving
+     *  the run frozen on "Attempt 1/10". Any failure here, or on the new socket, starts the next
+     *  attempt, up to the same ten. */
+    reconnectWithFreshUrl() {
+      const runStart = this.startTime;
+      const live = () => !this.stopRequested && this.isRunning && this.startTime === runStart;
+      const next = () => {
+        if (!live()) return;
+        this.isReconnecting = false;
+        this.attemptReconnect('Reconnecting to Deriv...');
+      };
+      const fresh = this.fetchWsUrl
+        ? Promise.race([
+            Promise.resolve().then(() => this.fetchWsUrl()),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+          ])
+        : Promise.resolve(this.wsUrl);
+      fresh.then((url) => {
+        if (!live()) return;
+        if (!url) throw new Error('no trading link');
+        this.wsUrl = url;
+        // From here an error or close on the new socket starts the next attempt itself.
+        this.isReconnecting = false;
+        this.connectWebSocket();
+        const ws = this.ws;
+        // A socket that neither opens nor fails is given up on too.
+        setTimeout(() => {
+          if (live() && this.ws === ws && ws && ws.readyState === 0) next();
+        }, 12000);
+      }).catch((e) => {
+        // Deriv no longer accepts the sign-in: more attempts cannot help, so say so now.
+        if (e && e.expired && live()) {
+          this.stop('Your Deriv session has expired. Please connect again.', 'error');
+          return;
+        }
+        next();
+      });
     }
 
     finishStop() {
@@ -730,6 +773,8 @@
         return;
       }
 
+      // A new socket still opening will queue the trade itself when it opens (onopen).
+      if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
         if (!this.isReconnecting) {
           this.attemptReconnect('Connection lost during trade. Reconnecting...');

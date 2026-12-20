@@ -17,7 +17,7 @@
  *                                          use, so the page does not try it again
  *   400/403/405 { from: "input" }          not a request this route takes
  *   502 { from: "network" | "upstream" }   Deriv not reached or busy: the page
- *                                          makes the direct exchange instead
+ *                                          asks the person to try again
  * The code, the verifier and the token are never written to a log.
  */
 
@@ -113,6 +113,6 @@ module.exports = async (req, res) => {
     const message = data && typeof data.error_description === "string" ? data.error_description.slice(0, 300) : "";
     return json(res, 400, { ok: false, from: "deriv", error, message });
   }
-  // Busy, rate limited, or not Deriv's JSON at all: the page tries the direct way.
+  // Busy, rate limited, or not Deriv's JSON at all: the page asks for another try.
   return json(res, 502, { ok: false, from: "upstream", error: `upstream_${r.status}` });
 };

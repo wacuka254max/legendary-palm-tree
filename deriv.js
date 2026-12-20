@@ -183,12 +183,12 @@
   /* ── step 2: the code that comes back ──────────────────────────────────── */
 
   /** The exchange on our own server (api/deriv/token): Deriv's guide asks for
-   *  the code to be exchanged from the backend, and it is how Shalobot does it.
-   *  Resolves null when the route could not do it (not reached, not there,
-   *  Deriv busy), and the direct exchange below runs exactly as before — so
-   *  connecting can never become harder than it was. Deriv's own refusal of the
-   *  code rejects: the code is single use, and a second try only turns one
-   *  error into two. */
+   *  the code to be exchanged "from your backend, never the browser", and it is
+   *  how Shalobot does it. Resolves null when the route could not do it (not
+   *  reached, not there, Deriv busy): the sign-in then ends with a message to
+   *  try again — the browser no longer makes the exchange itself. Deriv's own
+   *  refusal of the code rejects: the code is single use, and a second try only
+   *  turns one error into two. */
   function exchangeOnServer(code, verifier) {
     var ctl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : 0;
@@ -217,25 +217,11 @@
     try { verifier = sessionStorage.getItem(VERIFIER_KEY) || ""; } catch (e) {}
     if (!verifier) return Promise.reject(new Error("missing verifier"));
 
-    // 1. On our own server, the way Deriv's guide and Shalobot do it.
+    // On our own server only, the way Deriv's guide and Shalobot do it.
     return exchangeOnServer(code, verifier)
       .then(function (onServer) {
         if (onServer) return onServer;
-        // 2. The route could not do it: the direct exchange, as before.
-        return fetch(TOKEN_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "authorization_code",
-            client_id: APP_ID,
-            code: code,
-            code_verifier: verifier,
-            redirect_uri: redirectUri()
-          })
-        }).then(function (r) {
-          if (!r.ok) throw new Error("token exchange failed (" + r.status + ")");
-          return r.json();
-        });
+        throw new Error("Deriv could not be reached to finish the sign-in. Please try again.");
       })
       .then(function (d) {
         if (!d || !d.access_token) throw new Error("no access token");

@@ -327,6 +327,41 @@
     paint();
   }
 
+  /* ── payouts won and not yet booked (owner, Dec 20) ─────────────────
+     A bot run counts a trade at its exit tick and goes on to the next one, while Deriv books a
+     win's payout 1 to 7 seconds later (bot.js, covered()). The balance stream says only what is
+     booked, so the chip trailed the trades: a win showed in the list with the balance still
+     short of it, and the next stake coming off first made it dip before it caught up. The chip
+     now shows the booked balance plus the payouts still owed. Each leaves the sum the moment
+     the balance rises by it (the booking itself), when Deriv's sale reaches the bot, or after
+     UNBOOKED_MS, whichever is first, so a payout is never counted twice. Display only: what the bot
+     reads (current, accountOf) is Deriv's own figure, unchanged. */
+  var UNBOOKED_MS = 30000;
+  var unbooked = {};          // account id → [{ id, pay, at }], oldest first
+  function unbookedOn(id) {
+    var list = unbooked[id];
+    if (!list || !list.length) return 0;
+    var now = Date.now();
+    list = unbooked[id] = list.filter(function (o) { return now - o.at < UNBOOKED_MS; });
+    return list.reduce(function (s, o) { return s + o.pay; }, 0);
+  }
+  /** The balance rose by `rise`: the payouts that rise covers are booked now. */
+  function booked(id, rise) {
+    var list = unbooked[id];
+    if (!list || !list.length || !(rise > 0)) return;
+    while (list.length && rise >= list[0].pay - 0.005) { rise -= list[0].pay; list.shift(); }
+  }
+  function paintAmt(a) {
+    var shown = a.balance == null ? a.balance : Number(a.balance) + unbookedOn(a.id);
+    $("acctAmt").textContent = money(shown, a.currency);
+    $("acctBtn").setAttribute("aria-label", kindOf(a) + " " + money(shown, a.currency));
+  }
+  /** Only the chip's figure, when what is owed changes (nothing else is painted or told). */
+  function repaintAmt(id) {
+    var a = account(picked);
+    if (painted && a && a.id === id) paintAmt(a);
+  }
+
   function paint() {
     var a = account(picked);
     if (!a) return;
@@ -337,8 +372,7 @@
     box.classList.toggle("is-live", !!(f && f.live));
     box.classList.toggle("is-wait", !!(f && !f.live && f.started));
     $("acctKind").textContent = kindOf(a);
-    $("acctAmt").textContent = money(a.balance, a.currency);
-    $("acctBtn").setAttribute("aria-label", kindOf(a) + " " + money(a.balance, a.currency));
+    paintAmt(a);
     if (!$("acctMenu").hidden) paintMenu();
     // Anything else on the page that shows the account (the bot) follows it.
     try { global.dispatchEvent(new CustomEvent("pvr:account")); } catch (e) {}
@@ -546,7 +580,12 @@
       }
       if (m.msg_type === "balance" && m.balance) {
         var a = account(self.id);
-        if (a) { a.balance = Number(m.balance.balance); if (m.balance.currency) a.currency = m.balance.currency; a.at = Date.now(); }
+        if (a) {
+          var was = a.balance == null ? NaN : Number(a.balance);
+          a.balance = Number(m.balance.balance);
+          if (isFinite(was)) booked(a.id, a.balance - was);
+          if (m.balance.currency) a.currency = m.balance.currency; a.at = Date.now();
+        }
         self.live = true;
         self.tries = 0;
         paint();
@@ -656,7 +695,7 @@
         if (r.status === 401) return expired();
         normal(listOf(r.body)).forEach(function (n) {
           var o = account(n.id), nf = feeds[n.id];
-          if (o && !(nf && nf.live) && n.balance != null) { o.balance = n.balance; o.currency = n.currency || o.currency; o.at = Date.now(); }
+          if (o && !(nf && nf.live) && n.balance != null) { var was = o.balance == null ? NaN : Number(o.balance); o.balance = n.balance; if (isFinite(was)) booked(o.id, Number(o.balance) - was); o.currency = n.currency || o.currency; o.at = Date.now(); }
         });
         paint();
       }, function () {});
@@ -764,6 +803,19 @@
     whenOpenOn: function (id, ms) {
       var f = feeds[id];
       return f ? f.whenOpen(ms) : Promise.reject(new Error("No live connection for this account yet."));
+    },
+    /** A bot run won `pay` on contract `cid`, not booked yet: the chip shows it now (above). */
+    owe: function (id, cid, pay) {
+      if (!id || !(Number(pay) > 0)) return;
+      (unbooked[id] = unbooked[id] || []).push({ id: String(cid), pay: Number(pay), at: Date.now() });
+      repaintAmt(id);
+    },
+    /** Deriv's sale for contract `cid` reached the bot (or never will): no longer owed. */
+    paid: function (id, cid) {
+      var list = unbooked[id];
+      if (!list || !list.length) return;
+      unbooked[id] = list.filter(function (o) { return o.id !== String(cid); });
+      repaintAmt(id);
     },
   };
 })(window);
