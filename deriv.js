@@ -170,7 +170,9 @@
       // Only what the bots need: trade reaches the options accounts they place
       // on, account_manage the profile name. Payment is NOT asked for — it
       // grants deposits and withdrawals, and nothing here moves money.
-      u.searchParams.set("scope", "trade account_manage");
+      // Deriv now refuses account_manage for this client before the consent page
+      // ("not allowed to request scope 'account_manage'"); trade is all the bots use.
+      u.searchParams.set("scope", "trade");
       u.searchParams.set("brand", "deriv");
       u.searchParams.set("state", state);
       u.searchParams.set("code_challenge", challenge);
